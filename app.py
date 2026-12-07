@@ -424,10 +424,14 @@ def cargar_curricula(libro: pd.ExcelFile):
     if b is None:
         return None, msg
     b = b[b["PERIODO"].notna() & b["ID_ALUMNO"].notna()].copy()
+    # El alumno se identifica por su código académico (es el mismo en todos los periodos);
+    # si una fila no lo tiene, se usa ID_ALUMNO.
+    cod = (b["CODIGO_ACADEMICO"] if "CODIGO_ACADEMICO" in b else pd.Series(index=b.index, dtype=object)) \
+        .map(lambda v: _txt(v) or "")
     base = pd.DataFrame({
         "Periodo": b["PERIODO"].map(_periodo_num),
         "Escuela": b["ESCUELA_PROFESIONAL"].map(_escuela_nombre),
-        "ID": b["ID_ALUMNO"].astype(str),
+        "ID": cod.where(cod != "", "id-" + b["ID_ALUMNO"].astype(str)),
         "Código": (b["CODIGO_ACADEMICO"] if "CODIGO_ACADEMICO" in b else pd.Series(index=b.index, dtype=object))
                   .map(lambda v: _txt(v) or ""),
         "Alumno": (b["ALUMNO"] if "ALUMNO" in b else pd.Series(index=b.index, dtype=object))
