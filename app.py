@@ -420,18 +420,21 @@ def _hoja_ok(libro, nombre, columnas):
 def cargar_curricula(libro: pd.ExcelFile):
     """Devuelve ((base, matriculados), mensaje)."""
     b, msg = _hoja_ok(libro, HOJA_CURRICULA,
-                      ["PERIODO", "ESCUELA_PROFESIONAL", "ID_ALUMNO", "CURSO", "GRUPO", "TIPO_ACTIVIDAD"])
+                      ["PERIODO", "ESCUELA_PROFESIONAL", "CURSO", "GRUPO", "TIPO_ACTIVIDAD"])
     if b is None:
         return None, msg
-    b = b[b["PERIODO"].notna() & b["ID_ALUMNO"].notna()].copy()
-    # El alumno se identifica por su código académico (es el mismo en todos los periodos);
-    # si una fila no lo tiene, se usa ID_ALUMNO.
-    cod = (b["CODIGO_ACADEMICO"] if "CODIGO_ACADEMICO" in b else pd.Series(index=b.index, dtype=object)) \
-        .map(lambda v: _txt(v) or "")
+    # El alumno se identifica por su código académico (es el mismo en todos los periodos).
+    # ID_ALUMNO solo se usa si una fila no tiene código; si esa columna trae errores (#REF!) se ignora.
+    vacio = pd.Series(index=b.index, dtype=object)
+    cod = (b["CODIGO_ACADEMICO"] if "CODIGO_ACADEMICO" in b else vacio).map(lambda v: _txt(v) or "")
+    idv = (b["ID_ALUMNO"] if "ID_ALUMNO" in b else vacio).map(lambda v: _txt(v) or "")
+    idv = idv.where(~idv.str.startswith("#"), "")
+    b = b.assign(_id=cod.where(cod != "", ("id-" + idv).where(idv != "", "")))
+    b = b[b["PERIODO"].notna() & (b["_id"] != "")].copy()
     base = pd.DataFrame({
         "Periodo": b["PERIODO"].map(_periodo_num),
         "Escuela": b["ESCUELA_PROFESIONAL"].map(_escuela_nombre),
-        "ID": cod.where(cod != "", "id-" + b["ID_ALUMNO"].astype(str)),
+        "ID": b["_id"],
         "Código": (b["CODIGO_ACADEMICO"] if "CODIGO_ACADEMICO" in b else pd.Series(index=b.index, dtype=object))
                   .map(lambda v: _txt(v) or ""),
         "Alumno": (b["ALUMNO"] if "ALUMNO" in b else pd.Series(index=b.index, dtype=object))
@@ -1126,7 +1129,7 @@ def enc_cursos(t: pd.DataFrame):
         vistos.add(tipo)
     fig = _base(fig, max(260, 30 * len(d) + 80))
     fig.update_layout(barmode="overlay", margin=dict(r=90))
-    fig.update_xaxes(range=[0, 5], showgrid=False, title_text="Promedio de las 14 afirmaciones (1 a 5)")
+    fig.update_xaxes(range=[0, 5], showgrid=False, title_text="Promedio de las afirmaciones (1 a 5)")
     fig.update_yaxes(showgrid=False, automargin=True)
     return fig
 
@@ -1747,7 +1750,7 @@ panel_satisfaccion = ui.nav_panel(
             kpi("Recomendarían la actividad", "q_kpi_rec", "% que respondió «Sí» a «¿Recomendarías este tipo de "
                 "actividades a otros estudiantes?».", "q_kpi_rec_nota"),
             kpi("Nivel de acuerdo promedio", "q_kpi_prom",
-                "Promedio de las 14 afirmaciones (1 = muy en desacuerdo, 5 = muy de acuerdo).", "q_kpi_prom_nota"),
+                "Promedio de todas las afirmaciones del cuestionario (1 = muy en desacuerdo, 5 = muy de acuerdo): 14 en 2026-01 y 17 desde 2026-02.", "q_kpi_prom_nota"),
             width=1 / 4, fill=False,
         ),
         ui.layout_columns(
@@ -1771,10 +1774,10 @@ panel_satisfaccion = ui.nav_panel(
         ),
         ui.layout_columns(
             tarjeta("Promedio por dimensión", ui.output_ui("q_g_dim"),
-                    "Promedio de las afirmaciones de cada dimensión: Aprendizaje (4), Impacto intercultural (4), "
-                    "Logística y soporte (3) y Rol docente (3)."),
+                    "Promedio de las afirmaciones de cada dimensión: Aprendizaje, Impacto intercultural, Logística y soporte "
+                    "y Rol docente. Desde 2026-02 Aprendizaje y Logística tienen afirmaciones nuevas."),
             tarjeta("Promedio por curso", ui.output_ui("q_g_curso"),
-                    "Promedio de las 14 afirmaciones de cada curso, con el número de encuestas (n). El color indica "
+                    "Promedio de las afirmaciones de cada curso, con el número de encuestas (n). El color indica "
                     "el tipo de actividad."),
             col_widths=(5, 7),
         ),
@@ -1783,7 +1786,7 @@ panel_satisfaccion = ui.nav_panel(
                    ui.download_button("q_descargar_cursos", "Descargar (CSV)", class_="btn-sm btn-outline-secondary ms-auto"),
                    class_="d-flex align-items-center gap-2"),
             ui.output_data_frame("q_t_cursos"),
-            "Una fila por curso y periodo. «% de acuerdo» = % de respuestas en 4 o 5 entre las 14 afirmaciones.",
+            "Una fila por curso y periodo. «% de acuerdo» = % de respuestas en 4 o 5 entre todas las afirmaciones.",
         ),
         tarjeta(
             ui.div(ui.span("Palabras más repetidas en las respuestas abiertas"),
