@@ -657,6 +657,9 @@ def _html(fig: go.Figure):
 # ─────────────────────────────────────────────────────────────
 _CG_HOJAS = ["UCSP_EDICIONES", "UCSP_CATEGORIAS", "TORNEO_GLOBAL", "EQUIPOS_HITOS", "RANKING_RONDAS",
              "PARTICIPANTES", "COMPETENCIAS", "EQUIPOS_2024", "EQUIPOS_2025"]
+# Tablas oficiales de puntajes por equipo (informe de ranking ACBSP). Son opcionales: si la pestaña
+# no está en la base, la edición se muestra con el seguimiento de hitos.
+CG_OFICIAL = {2024: "EQUIPOS_2024", 2026: "EQUIPOS_2026"}
 
 
 def _cg_num(df, cols):
@@ -674,7 +677,8 @@ def cargar_companygame():
     if faltan:
         raise RuntimeError(f"En la base CompanyGame faltan las pestañas: {', '.join(faltan)}.")
     d = {}
-    for h in _CG_HOJAS:
+    opcionales = [h for h in CG_OFICIAL.values() if h not in _CG_HOJAS and h in libro.sheet_names]
+    for h in _CG_HOJAS + opcionales:
         df = libro.parse(h, header=2)
         df.columns = [str(c).strip() for c in df.columns]
         df = _limpiar_texto(df)
@@ -693,8 +697,10 @@ def cargar_companygame():
     _cg_num(rr, [c for c in rr.columns if c not in ("Año", "Categoría", "Equipo")])
     _cg_num(d["COMPETENCIAS"], ["Equipos clasificados", "Destacado %", "Satisfactorio %", "Suficiente %",
                                 "Insuficiente %", "Destacado + Satisfactorio %"])
-    e24 = d["EQUIPOS_2024"]
-    _cg_num(e24, [c for c in e24.columns if c not in ("Categoría", "Equipo", "Estado", "Entregó informe final")])
+    for h in CG_OFICIAL.values():
+        if h in d:
+            e = d[h]
+            _cg_num(e, [c for c in e.columns if c not in ("Categoría", "Equipo", "Estado", "Entregó informe final")])
     _cg_num(d["EQUIPOS_HITOS"], ["Integrantes", "Rondas completadas (de 4)"])
     for c in CG_HITOS + ["Completó las 4 rondas"]:
         d["EQUIPOS_HITOS"][c] = d["EQUIPOS_HITOS"][c].fillna("s/d")
@@ -1821,9 +1827,9 @@ panel_companygame = ui.nav_panel(
             width=290,
         ),
         fuente("base «CompanyGame_base_unificada», armada con los informes oficiales del Torneo ACBSP–CompanyGame "
-               "(PDF de competencias 2024 y 2025, Informe Final 2024) y los archivos de seguimiento Torneo 2022, "
-               "2023, 2024 y 2025. El detalle de la edición incluye el listado de estudiantes con nombre, correo y "
-               "código (este último solo existe en 2024). La UCSP participa como Facultad de Ciencias Económicas y Empresariales, con estudiantes de "
+               "(PDF de competencias 2024 y 2025, Informe Final 2024, informes institucional y de ranking 2026) y los "
+               "archivos de seguimiento Torneo 2022, 2023, 2024 y 2025. El detalle de la edición incluye el listado "
+               "de estudiantes con nombre, correo y código (este último solo existe en 2024 y 2026). La UCSP participa como Facultad de Ciencias Económicas y Empresariales, con estudiantes de "
                "Administración de Negocios y Contabilidad. Las categorías del torneo (Administración, Finanzas y "
                "Contabilidad, Marketing) son áreas de competencia, no carreras: un estudiante de cualquier carrera "
                "puede competir en cualquier categoría."),
@@ -1898,15 +1904,16 @@ panel_companygame = ui.nav_panel(
                    ui.download_button("cg_descargar", "Descargar (CSV)", class_="btn-sm btn-outline-secondary ms-auto"),
                    class_="d-flex align-items-center gap-2"),
             ui.output_data_frame("cg_t_eq"),
-            "Una fila por equipo UCSP de la edición: integrantes, hitos y puestos en el simulador. Se puede filtrar "
-            "escribiendo bajo cada columna y descargar en CSV.",
+            "Una fila por equipo UCSP de la edición: integrantes, hitos y puestos en el simulador. En 2026 no hubo "
+            "seguimiento de hitos: la tabla muestra los puntajes del informe de ranking (Puesto en la categoría = "
+            "puesto entre todos los equipos de esa categoría en el torneo; Estado indica si clasificó). Se puede filtrar escribiendo bajo cada columna y descargar en CSV.",
         ),
         tarjeta(
             ui.div(ui.span("Estudiantes de la edición"),
                    ui.download_button("cg_descargar_est", "Descargar (CSV)", class_="btn-sm btn-outline-secondary ms-auto"),
                    class_="d-flex align-items-center gap-2"),
             ui.output_data_frame("cg_t_est"),
-            "Estudiantes de los equipos inscritos en la edición elegida. El código de alumno solo figura en el archivo de 2024. Se puede buscar escribiendo bajo cada columna y descargar en CSV.",
+            "Estudiantes de los equipos inscritos en la edición elegida. El código de alumno figura en 2024 y 2026. Se puede buscar escribiendo bajo cada columna y descargar en CSV.",
         ),
     ),
 )
@@ -3608,10 +3615,10 @@ def server(input, output, session):
 
     def _cg_informe(a):
         """(entregaron, equipos, fuente) del informe final."""
-        if a == 2024:
-            e = cg()["EQUIPOS_2024"]
+        if a in CG_OFICIAL and CG_OFICIAL[a] in cg():
+            e = cg()[CG_OFICIAL[a]]
             e = e[e["Categoría"].isin(cg_cats())]
-            return int((e["Entregó informe final"] == "Sí").sum()), len(e), "informe oficial 2024"
+            return int((e["Entregó informe final"] == "Sí").sum()), len(e), f"informe oficial {a}"
         h = cg()["EQUIPOS_HITOS"]
         h = h[(h["Año"] == a) & h["Categoría"].isin(cg_cats())]
         con = h[h["Informe final"].isin(["Sí", "No"])]
@@ -3678,7 +3685,7 @@ def server(input, output, session):
         hay = not r.dropna(subset=["Ranking ronda 1", "Ranking ronda 2", "Ranking ronda 3", "Ranking ronda 4"],
                            how="all").empty
         if not hay:
-            return mapa_
+            return None if _cg_hitos_ed().empty else mapa_
         nota_r = " Esta edición llega hasta la ronda 3." if cg_anio() == 2024 else ""
         return ui.layout_columns(
             mapa_,
@@ -3698,31 +3705,48 @@ def server(input, output, session):
 
     @render.ui
     def cg_oficial_2024():
-        if cg_anio() != 2024:
+        if cg_anio() != 2024 or "EQUIPOS_2024" not in cg():
             return None
         return tarjeta("Resultados oficiales por equipo 2024 (informe ACBSP)", ui.output_data_frame("cg_t_2024"),
                        "Tabla del informe oficial 2024: 16 equipos con nombres E57_. No coinciden con los 13 equipos "
                        "del seguimiento interno de la tabla de hitos (Torneo 2024.xlsx), por eso se muestran por "
                        "separado. Puesto = posición del equipo en su categoría (0 = no clasificó).")
 
-    @render.data_frame
-    def cg_t_2024():
-        e = cg()["EQUIPOS_2024"]
+    def _cg_tabla_oficial(a):
+        e = cg()[CG_OFICIAL[a]]
         e = e[e["Categoría"].isin(cg_cats())].copy()
-        cols = {"Categoría": "Categoría", "Equipo": "Equipo", "Posición (0 = no clasificó)": "Puesto",
+        p = cg()["PARTICIPANTES"]
+        n = p[p["Año"] == a].groupby("Equipo")["ID estudiante"].nunique()
+        if not n.empty:
+            e.insert(2, "Integrantes", e["Equipo"].map(n))
+        cols = {"Categoría": "Categoría", "Equipo": "Equipo", "Integrantes": "Integrantes",
+                "Posición (0 = no clasificó)": "Puesto", "Puesto en la categoría (todos los equipos)": "Puesto entre todos",
                 "Ranking final (máx. 1000)": "Ranking final (/1000)", "Valor de la compañía (máx. 650)": "Valor compañía (/650)",
                 "Plan de acción (máx. 100)": "Plan de acción (/100)", "Informe final (máx. 150)": "Informe final (/150)",
                 "Cuestionarios (máx. 100)": "Cuestionarios (/100)", "Alcance total %": "Alcance total %",
                 "Tiempo total (min)": "Tiempo en simulador (min)", "Estado": "Estado"}
         t = e[[c for c in cols if c in e.columns]].rename(columns=cols)
+        t = t.loc[:, [c for c in t.columns if not t[c].isna().all()]]
+        if "Puesto entre todos" in t.columns:      # 2026: el estado ya dice si clasificó
+            t = t.drop(columns="Puesto").rename(columns={"Puesto entre todos": "Puesto en la categoría"})
+            t = t.sort_values(["Categoría", "Puesto en la categoría"])
+        else:
+            t = t.sort_values(["Categoría", "Estado", "Puesto"],
+                              key=lambda s: s.map(lambda v: (v == 0, v)) if s.name == "Puesto" else s)
         for c in t.columns:
             if pd.api.types.is_numeric_dtype(t[c]):
                 t[c] = t[c].map(lambda v: "" if pd.isna(v) else (int(v) if float(v).is_integer() else round(v, 2)))
-        t = t.sort_values(["Categoría", "Estado", "Puesto"], key=lambda s: s.map(lambda v: (v == 0, v)) if s.name == "Puesto" else s)
-        return render.DataGrid(t, filters=True, width="100%", height="420px")
+        return t
+
+    @render.data_frame
+    def cg_t_2024():
+        return render.DataGrid(_cg_tabla_oficial(2024), filters=True, width="100%", height="420px")
 
     def _cg_tabla_eq():
         h = _cg_hitos_ed()
+        a = cg_anio()
+        if h.empty and a in CG_OFICIAL and CG_OFICIAL[a] in cg():
+            return _cg_tabla_oficial(a)
         r = cg()["RANKING_RONDAS"]
         r = r[r["Año"] == cg_anio()][["Equipo", "Ranking ronda 1", "Ranking ronda 2", "Ranking ronda 3",
                                        "Ranking ronda 4", "Mejor ranking", "Puntaje fase clasificatoria (2024)",
