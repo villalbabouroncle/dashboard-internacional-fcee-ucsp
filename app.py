@@ -726,17 +726,27 @@ def cg_participacion(ed: pd.DataFrame):
     if ed.empty:
         return _vacio()
     fig = go.Figure()
-    tonos = [_mezcla(T["escala_s"][0], T["escala_s"][1], t) for t in (0.35, 0.65, 1.0)]
-    for col, nombre, color in zip(["Equipos inscritos", "Equipos activos", "Equipos clasificados"],
-                                  ["Inscritos", "Activos", "Clasificados"], tonos):
-        fig.add_bar(x=ed["Año"].astype(str), y=ed[col], name=nombre, marker=dict(color=color, cornerradius=4),
-                    text=ed[col].map(lambda v: "" if pd.isna(v) else int(v)), textposition="outside",
-                    cliponaxis=False, textfont=dict(color=TINTA_2),
-                    hovertemplate=f"<b>%{{x}}</b><br>{nombre}: %{{y}} equipos<extra></extra>")
+    ins, cla = ed["Equipos inscritos"], ed["Equipos clasificados"]
+    pct = (cla / ins).where(ins > 0)
+    fig.add_bar(x=ed["Año"].astype(str), y=ins, name="Inscritos",
+                marker=dict(color=_mezcla(T["escala_s"][0], T["escala_s"][1], 0.35), cornerradius=4),
+                text=ins.map(lambda v: "" if pd.isna(v) else int(v)), textposition="outside",
+                cliponaxis=False, textfont=dict(color=TINTA_2),
+                hovertemplate="<b>%{x}</b><br>Inscritos: %{y} equipos<extra></extra>")
+    etiqueta = cla.map(lambda v: "" if pd.isna(v) else int(v))
+    fig.add_bar(x=ed["Año"].astype(str), y=cla, name="Clasificados",
+                marker=dict(color=_mezcla(T["escala_s"][0], T["escala_s"][1], 1.0), cornerradius=4),
+                text=etiqueta, textposition="outside", cliponaxis=False, textfont=dict(color=TINTA_2),
+                customdata=pct, hovertemplate="<b>%{x}</b><br>Clasificados: %{y} equipos"
+                                              "<br>%{customdata:.0%} de los inscritos<extra></extra>")
     fig = _base(fig, 340)
-    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.08)
+    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.08, margin=dict(t=60))
     fig.update_xaxes(type="category", showgrid=False)
-    fig.update_yaxes(title_text="N.º de equipos UCSP")
+    fig.update_yaxes(title_text="N.º de equipos UCSP", range=[0, float(ins.max()) * 1.38])
+    # % de clasificación sobre cada edición (texto encima del par de barras)
+    fig.add_scatter(x=ed["Año"].astype(str), y=ins + float(ins.max()) * 0.19, mode="text", showlegend=False,
+                    text=pct.map(lambda v: "" if pd.isna(v) else f"<b>{v:.0%}</b> clasificó"),
+                    textfont=dict(size=12, color=T["acento"]), hoverinfo="skip")
     return fig
 
 
@@ -1847,9 +1857,9 @@ panel_companygame = ui.nav_panel(
         ),
         ui.layout_columns(
             tarjeta("Equipos UCSP por edición", ui.output_ui("cg_g_part"),
-                    "Inscritos = equipos registrados; activos = equipos que tomaron decisiones en el simulador; "
-                    "clasificados = equipos que superaron la fase clasificatoria. Totales de todas las categorías, "
-                    "según el historial de participación de los informes oficiales."),
+                    "Inscritos = equipos registrados; clasificados = equipos que superaron la fase clasificatoria. "
+                    "El porcentaje sobre cada edición es clasificados ÷ inscritos. "
+                    "Totales de todas las categorías, según el historial de participación de los informes oficiales."),
             tarjeta("Tasa de clasificación: UCSP vs. torneo", ui.output_ui("cg_g_clas"),
                     "Equipos clasificados ÷ equipos inscritos. La línea punteada es el mismo cálculo para todas las "
                     "instituciones del torneo. Todas las categorías."),
