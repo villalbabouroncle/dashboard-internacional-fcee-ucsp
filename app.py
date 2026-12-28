@@ -1573,7 +1573,8 @@ panel_curricula = ui.nav_panel(
                 "Docentes UCSP distintos con al menos una actividad."),
             kpi("% de docentes que participan", "d_kpi_doc_pct",
                 "Docentes UCSP participantes ÷ docentes de la Facultad en esos periodos (o de la carrera, si filtras "
-                "una). Con varios periodos, cada docente cuenta una sola vez, tanto arriba como abajo. Información "
+                "una). El total incluye a todos los docentes: titulares, asistentes de cátedra y jefes de práctica. "
+                "Con varios periodos, cada docente cuenta una sola vez, tanto arriba como abajo. Información "
                 "proporcionada por el coordinador administrativo de la facultad.",
                 "d_kpi_doc_pct_nota"),
             kpi("Actividades totales", "d_kpi_ind",
@@ -3138,9 +3139,9 @@ def server(input, output, session):
         if not con:
             return "Sin total de docentes para los periodos elegidos"
         if len(con) == 1:
-            txt = f"{n} de {den} docentes {base} ({con[0]})"
+            txt = f"{n} de {den} docentes {base} ({con[0]}; titulares, asistentes y jefes de práctica)"
         else:
-            txt = f"{n} de {den} docentes distintos {base} en {len(con)} periodos"
+            txt = f"{n} de {den} docentes distintos {base} en {len(con)} periodos (titulares, asistentes y jefes de práctica)"
         if sin:
             txt += (f" · {len(sin)} periodos sin total de docentes (no se incluyen)" if len(sin) > 2
                     else f" · sin total de docentes: {', '.join(sin)} (no se incluye{'n' if len(sin) > 1 else ''})")
