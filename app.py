@@ -8,6 +8,7 @@ Lee la base directamente desde Google Drive cada vez que se abre
 Los detalles por estudiante muestran nombres, correos y códigos (decisión de la Facultad para el seguimiento).
 """
 
+import hashlib
 import hmac
 import io
 import json
@@ -34,6 +35,10 @@ HOJA_DOCENTES = "ACTIVIDADES DOCENTES"     # copia de la pestaña "Consoli" de l
 HOJA_CURRICULA = "CURRICULA DE ALUMNOS"       # BASE_GENERAL de la consulta de currícula, con ID anónimo
 HOJA_MATRICULADOS = "MATRICULADOS"         # matriculados por escuela y periodo (Transparencia UCSP)
 TIPOS_CURRICULA = ["Clase Espejo", "Profesor Visitante", "COIL"]
+# Origen del total de matriculados de cada semestre: si el periodo está en MATRICULADOS viene de Transparencia;
+# si no, se cuentan los alumnos del Excel otorgado a la Facultad hasta que Transparencia publique el dato.
+FUENTE_TRANSP = "Transparencia UCSP"
+FUENTE_EXCEL = "Excel otorgado a la Facultad (en espera de Transparencia)"
 
 # Docentes: nombres completos de las escuelas y tipos que cuentan para el indicador
 ESCUELAS = {"ADM": "Administración de Negocios", "CONT": "Contabilidad"}
@@ -128,6 +133,90 @@ DOCENTES_FACULTAD_IDS = {
         """.split(),
     },
 }
+
+# Docentes TITULARES por periodo y escuela (sin asistentes de cátedra ni jefes de práctica), según la columna
+# ASIGNACIÓN de la base de docentes que entrega el coordinador administrativo. Cuenta como titular quien dicta al menos
+# un curso como titular en ese periodo. Cada código sale del nombre (ver _cod_nombre), para poder cruzarlo con Consoli.
+# Para agregar un periodo, pásale a Claude la lista de docentes con su asignación.
+DOCENTES_TITULARES_IDS = {
+    "2025-01": {
+        "Administración de Negocios": """
+            0344f8ee 0792bbc2 07be5017 07deb1cb 0bf8809e 115dfa3c 1276084c 14cf5b35 1bd841e5 20ab76d4
+            2f91e286 3a62bda1 3e68d443 433eae62 462b643c 46689ed5 479d4dee 48875a67 4c3fb2b7 4f0d830b
+            533d0e1f 55f99527 570551b9 5711187c 58752058 58f95bb9 5d43a08e 5e86ce17 61cfa9f7 6601aca6
+            66e7fc9d 67908dc2 6f973470 732ce537 813944f3 832d34bf 871022ed 8a4a7649 8b6dd283 8e813e3c
+            8fa47c55 9615ecf1 9726fe44 97f98064 9879f491 9b24ef38 9df690d5 9f1219a4 9ffedc8c a090669b
+            a838d88a a8c10f5b abf7b780 af6aee8e b1ee87f1 b223e66d bad9adf9 bbdeea14 c1ca1e56 c9257731
+            cba631c2 cedb2159 d24a5532 d63c88ea e078a12e e90621d3 eaa0fda9 ebbbc1cc eda8a2f6 f17526b4
+            f60933eb fb1bd56c
+        """.split(),
+        "Contabilidad": """
+            04a0bad9 0792bbc2 07deb1cb 1058da13 115dfa3c 14cf5b35 1bd841e5 20ab76d4 2f91e286 38a00386
+            3e68d443 462b643c 479d4dee 4c3fb2b7 4c89190b 4f0d830b 570551b9 58752058 58f95bb9 61cfa9f7
+            6601aca6 66aee55a 66e7fc9d 67908dc2 6f973470 732ce537 7f0c3ead 832d34bf 8a4a7649 9615ecf1
+            97f98064 9df690d5 9e72ae37 a28a6fca a8c10f5b abf7b780 af6aee8e b6397b12 bad9adf9 bc535d35
+            c1ca1e56 cedb2159 d63c88ea e078a12e eaa0fda9 f3898fe4 f60933eb
+        """.split(),
+    },
+    "2025-02": {
+        "Administración de Negocios": """
+            0344f8ee 04a0bad9 0792bbc2 07be5017 07deb1cb 0bf8809e 115dfa3c 14cf5b35 1bd841e5 2056afb7
+            20ab76d4 3a62bda1 3e68d443 433eae62 462b643c 46689ed5 479d4dee 48875a67 4f0d830b 52887d64
+            533d0e1f 55f99527 570551b9 5711187c 58752058 58f95bb9 5d43a08e 5e86ce17 5f69359a 6601aca6
+            66e7fc9d 67908dc2 7e9b069c 813944f3 871022ed 8a4a7649 8b6dd283 8e813e3c 8fa47c55 9615ecf1
+            9726fe44 97f98064 9879f491 9b24ef38 9f1219a4 9ffedc8c a090669b a838d88a a8c10f5b abf7b780
+            af6aee8e b1ee87f1 b223e66d bad9adf9 bbdeea14 c1ca1e56 c9257731 cedb2159 d24a5532 d63c88ea
+            e078a12e e90621d3 eaa0fda9 ebbbc1cc eda8a2f6 f06c7d07 f17526b4 f60933eb fb1bd56c
+        """.split(),
+        "Contabilidad": """
+            04a0bad9 0792bbc2 07deb1cb 1058da13 14cf5b35 1bd841e5 20ab76d4 38a00386 3e68d443 462b643c
+            479d4dee 4c3fb2b7 4c89190b 4f0d830b 58752058 6147ec3d 61cfa9f7 66aee55a 6f973470 7f0c3ead
+            8a4a7649 9726fe44 97f98064 9df690d5 9e72ae37 a28a6fca a8c10f5b b6397b12 bad9adf9 bbdeea14
+            c1ca1e56 cedb2159 d63c88ea e078a12e eaa0fda9 ebbbc1cc eda8a2f6 f06c7d07 f60933eb
+        """.split(),
+    },
+    "2026-01": {
+        "Administración de Negocios": """
+            0344f8ee 04a0bad9 0792bbc2 07be5017 07deb1cb 0bf8809e 1241df6d 14cf5b35 173d7440 1bd841e5
+            2056afb7 20ab76d4 3a62bda1 3e68d443 433eae62 462b643c 46689ed5 479d4dee 4f0d830b 55f99527
+            570551b9 5711187c 58752058 5f69359a 6601aca6 66e7fc9d 67908dc2 6f973470 813944f3 832d34bf
+            871022ed 8a4a7649 8b6dd283 8e813e3c 8fa47c55 9615ecf1 9726fe44 97f98064 9879f491 9b24ef38
+            9e72ae37 9f1219a4 9ffedc8c a090669b a838d88a a8c10f5b abf7b780 af6aee8e b1ee87f1 b223e66d
+            bad9adf9 bbdeea14 c1ca1e56 c9257731 cba631c2 cedb2159 d24a5532 d63c88ea e078a12e e90621d3
+            eaa0fda9 ebbbc1cc eda8a2f6 f06c7d07 f17526b4 f59d4298 f60933eb fb1bd56c
+        """.split(),
+        "Contabilidad": """
+            04a0bad9 0792bbc2 07deb1cb 1058da13 1241df6d 14cf5b35 1bd841e5 20ab76d4 38a00386 3e68d443
+            462b643c 479d4dee 4c3fb2b7 4c89190b 4f0d830b 546a6815 58752058 5c569a36 6147ec3d 61cfa9f7
+            66aee55a 66e7fc9d 6f973470 7f0c3ead 9726fe44 97f98064 9df690d5 9ffedc8c a28a6fca a8c10f5b
+            af6aee8e b6397b12 bad9adf9 bbdeea14 c1ca1e56 cedb2159 e078a12e eaa0fda9 ebbbc1cc eda8a2f6
+            f06c7d07 f60933eb
+        """.split(),
+    },
+    "2026-02": {
+        "Administración de Negocios": """
+            015ffb52 0344f8ee 04a0bad9 07be5017 07deb1cb 0bf8809e 0ef60137 115dfa3c 1241df6d 173d7440
+            1bd841e5 1ebf132a 2056afb7 20ab76d4 3a62bda1 3e68d443 433eae62 462b643c 46689ed5 479d4dee
+            52887d64 55f99527 570551b9 5711187c 58752058 5d43a08e 632f2c63 6601aca6 66e7fc9d 67908dc2
+            6f973470 75d1771e 805b2062 813944f3 8162b563 871022ed 8a4a7649 8b6dd283 8be5e051 8e813e3c
+            8fa47c55 91172ab6 9726fe44 97f98064 9879f491 9b24ef38 9e074c3e 9f1219a4 9ffedc8c a090669b
+            a6ca071c a838d88a a8c10f5b abf7b780 af6aee8e b1ee87f1 bad9adf9 c1ca1e56 c9257731 caa6c72d
+            cba631c2 cd566269 cedb2159 d63c88ea e078a12e e90621d3 eaa0fda9 eda8a2f6 f06c7d07 f17526b4
+            f59d4298 f60933eb
+        """.split(),
+        "Contabilidad": """
+            015ffb52 04a0bad9 07deb1cb 1058da13 1241df6d 20ab76d4 38a00386 3e68d443 479d4dee 4c3fb2b7
+            4c89190b 546a6815 58752058 5c569a36 5d43a08e 6147ec3d 61cfa9f7 66aee55a 66e7fc9d 6f973470
+            75d1771e 7f0c3ead 8162b563 8659b6e7 8a4a7649 8be5e051 8fa47c55 9726fe44 97f98064 9df690d5
+            9e074c3e 9ffedc8c a28a6fca a6ca071c a8c10f5b af6aee8e b6397b12 bad9adf9 c1ca1e56 cd566269
+            cedb2159 e078a12e eaa0fda9 eda8a2f6 f59d4298 f60933eb
+        """.split(),
+    },
+}
+
+# Personal que figura en Consoli pero no es docente (p. ej. personal de la incubadora): sus actividades se cuentan,
+# pero no entra en los indicadores de docentes. Códigos generados con _cod_nombre.
+NO_DOCENTES_IDS = {"5ca6fd5f"}
 
 # Descarga todo el libro como .xlsx (respeta los tipos de cada celda)
 URL_XLSX = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=xlsx"
@@ -251,6 +340,17 @@ def _normalizar_periodo(v) -> str | None:
 
 def _sin_tildes(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _cod_nombre(nombre) -> str:
+    """Código de un docente a partir de sus tres primeras palabras (apellidos y primer nombre), sin tildes."""
+    t = " ".join(re.sub(r"[^a-z ]", " ", _sin_tildes(str(nombre))).split()[:3])
+    return hashlib.sha256(t.encode()).hexdigest()[:8]
+
+
+def _es_docente(nombres: pd.Series) -> pd.Series:
+    """False para celdas sin nombre y para el personal que no es docente."""
+    return ~nombres.isin(["Sin información", "No aplica"]) & ~nombres.map(lambda n: _cod_nombre(n) in NO_DOCENTES_IDS).astype(bool)
 
 
 ISO3 = {_sin_tildes(k): v for k, v in {
@@ -458,7 +558,7 @@ def cargar_curricula(libro: pd.ExcelFile):
         mat = mat.groupby(["Periodo", "Escuela"], as_index=False)["Matriculados"].sum()
     else:
         mat = pd.DataFrame(columns=["Periodo", "Escuela", "Matriculados"])
-    aviso = None if m is not None else (msg_m + " Se usarán los alumnos de la base como denominador.")
+    aviso = None if m is not None else (msg_m + " Se usarán los alumnos del Excel otorgado a la Facultad como denominador.")
     return (base.reset_index(drop=True), mat), aviso
 
 
@@ -473,8 +573,7 @@ def resumen_curricula(base: pd.DataFrame, mat: pd.DataFrame, tipos_sel=None) -> 
         r[t] = base[base[t]].groupby(g)["ID"].nunique()
     r = r.fillna(0).astype(int).reset_index()
     r = r.merge(mat, on=g, how="left")
-    r["Fuente"] = r["Matriculados"].notna().map({True: "Transparencia UCSP",
-                                                 False: "Respaldo: alumnos de la base (falta dato)"})
+    r["Fuente"] = r["Matriculados"].notna().map({True: FUENTE_TRANSP, False: FUENTE_EXCEL})
     r["Matriculados"] = r["Matriculados"].fillna(r["En base"]).astype(int)
     r["%"] = (r["Con actividad"] / r["Matriculados"]).where(r["Matriculados"] > 0, 0)
     return r.sort_values(g).reset_index(drop=True)
@@ -1572,13 +1671,19 @@ panel_curricula = ui.nav_panel(
                "carreras aparece en dos filas. No se usan correos, evidencias ni enlaces de encuestas."),
         ui.layout_column_wrap(
             kpi("Docentes UCSP participantes", "d_kpi_doc",
-                "Docentes UCSP distintos con al menos una actividad."),
+                "Docentes UCSP distintos con al menos una actividad. No incluye al personal que no es docente (p. ej. de la "
+                "incubadora)."),
             kpi("% de docentes que participan", "d_kpi_doc_pct",
                 "Docentes UCSP participantes ÷ docentes de la Facultad en esos periodos (o de la carrera, si filtras "
                 "una). El total incluye a todos los docentes: titulares, asistentes de cátedra y jefes de práctica. "
                 "Con varios periodos, cada docente cuenta una sola vez, tanto arriba como abajo. Información "
                 "proporcionada por el coordinador administrativo de la facultad.",
                 "d_kpi_doc_pct_nota"),
+            kpi("% de docentes titulares que participan", "d_kpi_tit_pct",
+                "Docentes titulares con al menos una actividad ÷ docentes titulares de la Facultad en esos periodos (o de "
+                "la carrera, si filtras una). No incluye asistentes de cátedra ni jefes de práctica. Con varios periodos, "
+                "cada docente cuenta una sola vez. Información proporcionada por el coordinador administrativo de la "
+                "facultad.", "d_kpi_tit_pct_nota"),
             kpi("Actividades totales", "d_kpi_ind",
                 "Clases espejo + COIL + profesores visitantes + otras actividades. En profesor visitante cuenta cada "
                 "par académico (una sesión con dos visitantes suma dos)."),
@@ -1591,7 +1696,6 @@ panel_curricula = ui.nav_panel(
                 "profesor visitante)."),
             kpi("Alumnos participantes", "d_kpi_alu",
                 "Suma de N° alumnos ADM + CONT de cada actividad (una vez por actividad)."),
-            kpi("Universidades socias", "d_kpi_uni", "Universidades contraparte distintas."),
             width=1 / 3, fill=False,
         ),
         ui.div(
@@ -1676,7 +1780,8 @@ panel_curr_alumnos = ui.nav_panel(
         fuente("archivo «CONSULTA_INDICADOR_INTERNACIONALIZACION_CURRICULA». BASE_GENERAL: una fila por alumno, "
                "curso y grupo en cada periodo; el tipo de actividad de cada curso-grupo viene de la base docente "
                "(Consoli). MATRICULADOS: alumnos matriculados por escuela y periodo según el Portal de Transparencia "
-               "UCSP. Al final está el detalle por alumno, con su código y nombre."),
+               "UCSP; si Transparencia aún no publica un semestre, se usa el Excel de alumnos otorgado a la Facultad. Al final está el detalle por alumno, con su código y nombre."),
+        ui.output_ui("c_fuente_mat"),
         ui.layout_column_wrap(
             kpi("% de alumnos con actividad internacional", "c_kpi_pct",
                 "Alumnos con actividad ÷ alumnos matriculados (tarjetas de la derecha).", "c_kpi_pct_nota"),
@@ -1684,7 +1789,8 @@ panel_curr_alumnos = ui.nav_panel(
                 "Alumnos que llevaron al menos un curso-grupo con una actividad de los tipos marcados.",
                 "c_kpi_num_nota"),
             kpi("Alumnos matriculados (denominador)", "c_kpi_den",
-                "Un periodo: Transparencia UCSP. Varios periodos con alumnos únicos: alumnos distintos de la base.",
+                "Un periodo: Transparencia UCSP o, si aún no lo publica, el Excel otorgado a la Facultad. Varios "
+                "periodos con alumnos únicos: alumnos distintos de ese Excel.",
                 "c_kpi_den_nota"),
             width=1 / 3, fill=False,
         ),
@@ -1700,7 +1806,8 @@ panel_curr_alumnos = ui.nav_panel(
         ui.div(
             ui.strong("¿Cómo se calcula? "),
             "En un solo periodo: alumnos únicos que participaron en al menos una actividad internacional "
-            "(en cualquiera de sus cursos y grupos) ÷ alumnos matriculados según el Portal de Transparencia UCSP. "
+            "(en cualquiera de sus cursos y grupos) ÷ alumnos matriculados según el Portal de Transparencia UCSP "
+            "(o según el Excel otorgado a la Facultad, mientras Transparencia no publique el semestre). "
             "En varios periodos, con 'Alumnos únicos en todo el rango': cada alumno cuenta una sola vez aunque haya "
             "participado en varios semestres, y el denominador son los alumnos distintos que aparecen en la base "
             "en ese rango (Transparencia solo publica totales por semestre y no permite identificar alumnos "
@@ -1711,12 +1818,13 @@ panel_curr_alumnos = ui.nav_panel(
         ),
         tarjeta("% de alumnos con actividad internacional por periodo", ui.output_ui("c_g_pct"),
                 "Para cada periodo y escuela: alumnos únicos con actividad ÷ matriculados de Transparencia "
-                "(si falta ese dato, alumnos de la base). Pasa el mouse por una barra para ver el número de alumnos."),
+                "(o del Excel otorgado, si Transparencia aún no lo publica; esos periodos llevan un asterisco). Pasa el mouse por una barra para ver el número de alumnos."),
         tarjeta("Alumnos por tipo de actividad y periodo", ui.output_ui("c_g_tipo"),
                 "Alumnos distintos con cada tipo de actividad en cada periodo. Un alumno puede figurar en más de un tipo."),
         tarjeta("Detalle por periodo", ui.output_data_frame("c_tabla_per"),
                 "Mismo detalle que la macro. 'En base' = alumnos distintos de la escuela en BASE_GENERAL (referencia; "
-                "solo se usa como denominador si falta el dato de Transparencia). Las columnas por tipo son alumnos distintos."),
+                "viene del Excel otorgado y solo se usa como denominador mientras Transparencia no publique el dato). "
+                "«Fuente» indica de dónde sale el total de matriculados. Las columnas por tipo son alumnos distintos."),
         ui.layout_columns(
             tarjeta("Cursos con más alumnos participantes (top 15)", ui.output_ui("c_g_curso"),
                     "Alumnos distintos que tuvieron una actividad internacional en ese curso (todos sus grupos) "
@@ -2743,7 +2851,7 @@ def server(input, output, session):
                     return None
                 d = doc()
                 d = d[(d["Carrera"] == esc) & d["Periodo"].isin(pers)
-                      & ~d["Profesor UCSP"].isin(["Sin información", "No aplica"])]
+                      & _es_docente(d["Profesor UCSP"])]
                 n = d["Profesor UCSP"].str.strip().str.lower().nunique()
                 den = set().union(*[set(DOCENTES_FACULTAD_IDS[p].get(esc, [])) for p in pers])
                 if not den:
@@ -2920,15 +3028,16 @@ def server(input, output, session):
             return dict(num=num, den=den, tipos=por_tipo,
                         nota_pct=f"Acumulado de {r['Periodo'].nunique()} periodos (alumnos únicos)",
                         nota_num="Cada alumno cuenta una vez en todo el rango",
-                        nota_den="Alumnos distintos en la base durante el rango")
-        respaldo = (r["Fuente"] != "Transparencia UCSP").any()
+                        nota_den="Alumnos distintos en el Excel otorgado a la Facultad, durante el rango")
+        respaldo = (r["Fuente"] != FUENTE_TRANSP).any()
         return dict(num=int(r["Con actividad"].sum()), den=int(r["Matriculados"].sum()),
                     tipos={t: int(r[t].sum()) for t in TIPOS_CURRICULA},
                     nota_pct=("Periodo único" if not varios else
                               f"{r['Periodo'].nunique()} periodos sumados (alumno-semestre)"),
                     nota_num="Alumnos únicos por periodo",
-                    nota_den=("Incluye respaldo de la base en algún periodo" if respaldo
-                              else "Fuente: Transparencia UCSP" + (" (sumada por semestre)" if varios else "")))
+                    nota_den=(("Fuente: Transparencia UCSP" + (" (sumada por semestre)" if varios else "")) if not respaldo
+                              else "Incluye semestres con el Excel otorgado, en espera de Transparencia" if varios
+                              else "Fuente: Excel otorgado a la Facultad, en espera de Transparencia"))
 
     def _pct(n):
         den = c_ind()["den"]
@@ -2960,6 +3069,22 @@ def server(input, output, session):
     def c_kpi_pv_nota(): return f"{_pct(c_ind()['tipos']['Profesor Visitante'])} del denominador"
 
     @render.ui
+    def c_fuente_mat():
+        """Aviso con el origen del total de matriculados de cada semestre elegido."""
+        r = c_res()
+        if r.empty:
+            return None
+        transp = sorted(r.loc[r["Fuente"] == FUENTE_TRANSP, "Periodo"].unique())
+        excel = sorted(r.loc[r["Fuente"] == FUENTE_EXCEL, "Periodo"].unique())
+        partes = [ui.strong("Origen del total de matriculados por semestre: ")]
+        if transp:
+            partes.append(f"{', '.join(transp)}: Portal de Transparencia UCSP. ")
+        if excel:
+            partes.append(f"{', '.join(excel)}: Excel otorgado a la Facultad, dato provisional en espera de que "
+                          "Transparencia lo publique. ")
+        return ui.div(*partes, class_="alert alert-light border small mb-3")
+
+    @render.ui
     def c_g_pct():
         r = c_res()
         if r.empty:
@@ -2969,13 +3094,13 @@ def server(input, output, session):
         escuelas += sorted(e for e in r["Escuela"].unique() if e not in escuelas)
         for i, e in enumerate(x for x in escuelas if x in set(r["Escuela"])):
             d = r[r["Escuela"] == e]
-            fig.add_bar(x=d["Periodo"], y=d["%"], name=e,
+            fig.add_bar(x=d["Periodo"] + d["Fuente"].map({FUENTE_TRANSP: "", FUENTE_EXCEL: "*"}), y=d["%"], name=e,
                         marker=dict(color=PALETA[i % len(PALETA)], cornerradius=4),
                         text=[f"{v:.1%}" for v in d["%"]], textposition="outside", cliponaxis=False,
                         textfont=dict(color=TINTA_2),
-                        customdata=d[["Con actividad", "Matriculados"]].values,
+                        customdata=d[["Con actividad", "Matriculados", "Fuente"]].values,
                         hovertemplate=f"<b>{e}</b> · %{{x}}<br>%{{y:.1%}} "
-                                      "(%{customdata[0]:,} de %{customdata[1]:,})<extra></extra>")
+                                      "(%{customdata[0]:,} de %{customdata[1]:,})<br>Matriculados: %{customdata[2]}<extra></extra>")
         fig = _base(fig, 360)
         fig.update_layout(barmode="group")
         fig.update_xaxes(type="category", showgrid=False)
@@ -3112,11 +3237,11 @@ def server(input, output, session):
     @render.text
     def d_kpi_doc():
         p = d_act()["Profesor UCSP"]
-        return str(p[~p.isin(["Sin información", "No aplica"])].nunique())
+        return str(p[_es_docente(p)].nunique())
     def _doc_pct():
         """Docentes distintos que participaron ÷ docentes distintos de la Facultad en los periodos elegidos."""
         f = d_filas()
-        f = f[~f["Profesor UCSP"].isin(["Sin información", "No aplica"])]
+        f = f[_es_docente(f["Profesor UCSP"])]
         car = list(input.d_car())
         quien = car[0] if len(car) == 1 and car[0] in ("Administración de Negocios", "Contabilidad") else "Facultad"
         periodos = sorted(set(input.d_per()) or set(_periodos(doc())))
@@ -3149,10 +3274,41 @@ def server(input, output, session):
                     else f" · sin total de docentes: {', '.join(sin)} (no se incluye{'n' if len(sin) > 1 else ''})")
         return txt
 
+    def _tit_pct():
+        """Titulares distintos que participaron ÷ titulares distintos en los periodos elegidos."""
+        f = d_filas()
+        f = f[_es_docente(f["Profesor UCSP"])]
+        car = list(input.d_car())
+        quien = car[0] if len(car) == 1 and car[0] in ("Administración de Negocios", "Contabilidad") else "Facultad"
+        periodos = sorted(set(input.d_per()) or set(_periodos(doc())))
+        con = [p for p in periodos if p in DOCENTES_TITULARES_IDS]
+        sin = [p for p in periodos if p not in DOCENTES_TITULARES_IDS]
+        total, part = set(), set()
+        for p in con:
+            listas = DOCENTES_TITULARES_IDS[p]
+            tit = set(listas[quien]) if quien != "Facultad" else set().union(*listas.values())
+            total |= tit
+            part |= tit & {_cod_nombre(n) for n in f.loc[f["Periodo"] == p, "Profesor UCSP"].unique()}
+        return len(part), len(total), con, sin, quien
+
     @render.text
-    def d_kpi_uni():
-        u = d_act()["Universidad"]
-        return str(u[~u.isin(["Sin información", "No aplica"])].nunique())
+    def d_kpi_tit_pct():
+        n, den, *_ = _tit_pct()
+        return f"{n / den:.0%}" if den else "–"
+
+    @render.text
+    def d_kpi_tit_pct_nota():
+        n, den, con, sin, quien = _tit_pct()
+        if not con:
+            return "Sin lista de titulares para los periodos elegidos"
+        base = "de la Facultad" if quien == "Facultad" else f"de {quien}"
+        txt = (f"{n} de {den} titulares {base} ({con[0]})" if len(con) == 1
+               else f"{n} de {den} titulares distintos {base} en {len(con)} periodos")
+        if sin:
+            txt += (f" · {len(sin)} periodos sin lista de titulares (no se incluyen)" if len(sin) > 2
+                    else f" · sin lista de titulares: {', '.join(sin)} (no se incluye{'n' if len(sin) > 1 else ''})")
+        return txt
+
     @render.text
     def d_kpi_alu():
         return f"{int(d_act()['Alumnos'].sum()):,}"
