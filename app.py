@@ -1003,7 +1003,9 @@ def cargar_encuestas():
 
         base = {"Fecha": buscar("marca temporal"), "Correo": buscar("correo"), "Programa": buscar("programa"),
                 "Curso": buscar("curso"), "Semestre": buscar("semestre"),
-                "Tipo encuesta": buscar("tipo de actividad"),
+                # "tipo de actividades" también aparece en la pregunta «¿Recomendarías…?»: esa columna no es el tipo
+                "Tipo encuesta": next((o for k, o in cols.items() if "tipo de actividad" in k
+                                       and "recomendarias" not in k), None),
                 "Calificación": buscar("calificarias"), "Recomienda": buscar("recomendarias"),
                 "Aspectos a mejorar": buscar("podrian mejorarse"), "Comentarios": buscar("comentarios")}
         faltan = [k for k in ("Curso", "Calificación") if base[k] is None]
